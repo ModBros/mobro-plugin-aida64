@@ -1,30 +1,33 @@
-Integrate all AIDA64 metrics into MoBro through [AIDA64](https://www.aida64.com/)'s shared memory functionality.
+The **AIDA64 Plugin** allows MoBro to import all system metrics currently exposed by [AIDA64](https://www.aida64.com/)
+through shared memory.
 
-# Disclaimer
+> This plugin is created and provided by ModBros, with no official affiliation to FinalWire Ltd (AIDA64).
+---
 
-This plugin is developed and provided by ModBros and is not associated with AIDA64.  
-It uses AIDA64's shared memory interface to transfer metrics to third-party applications.
+# Requirements
+
+To use this plugin, make sure:
+
+- **AIDA64** is installed and running
+- **Shared Memory** is enabled in AIDA64
+
+Once AIDA64 is running with shared memory enabled, the plugin will automatically detect and import available metrics
+into MoBro.
+
+## How to enable Shared Memory Support
+
+For MoBro to receive data from AIDA64, you must enable shared memory in AIDA64:
+
+1. Open **AIDA64**
+2. Go to **Preferences**
+3. Open **External Applications** in the left sidebar
+4. Enable **Shared Memory**
+5. Click **Apply** or **OK**
 
 ---
 
-# Setup
+# Plugin Settings
 
-To use this plugin, make sure **AIDA64 is running with 'Shared Memory' enabled**.  
-With AIDA64 active in the background, the plugin will automatically detect and bring all available metrics into MoBro.  
-No additional configuration is necessary.
-
-## How to Enable 'Shared Memory'
-
-1. Open AIDA64 preferences.
-2. Navigate to the 'External Applications' section on the left.
-3. Check the box for 'Enable shared memory'.
-
----
-
-# Settings
-
-This plugin offers the following configurable settings:
-
-| Setting          | Default | Description                                                                                                                                                   |
-|------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Update Frequency | 1000 ms | The frequency (in milliseconds) for reading and updating metrics from shared memory. Lower values result in more frequent updates but may increase CPU usage. |
+| Setting          | Default | Description                                                                                                                                         |
+|------------------|--------:|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| Update frequency | 1000 ms | Controls how often the plugin reads and updates metrics from AIDA64 shared memory. Lower values refresh faster but may slightly increase CPU usage. |
