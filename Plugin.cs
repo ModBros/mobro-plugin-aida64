@@ -1,10 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using AIDA64;
+using AIDA64.Model;
 using AIDA64.Readers;
+using Microsoft.Extensions.Logging;
 using MoBro.Plugin.Aida64.Extensions;
 using MoBro.Plugin.SDK;
 using MoBro.Plugin.SDK.Enums;
+using MoBro.Plugin.SDK.Exceptions;
 using MoBro.Plugin.SDK.Models.Metrics;
 using MoBro.Plugin.SDK.Services;
 
@@ -14,22 +18,26 @@ public class Plugin : IMoBroPlugin
 {
   private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(2);
   private const int DefaultUpdateFrequencyMs = 1000;
+  private const int MaxConsecutiveParsingFailures = 5;
   private const string DependencyKey = "aida64";
 
   private readonly IMoBroService _service;
   private readonly IMoBroScheduler _scheduler;
   private readonly SharedMemoryReader _sharedMemoryReader;
+  private readonly ILogger _logger;
 
   private readonly int _updateFrequency;
   private readonly TimeSpan _nullValueThreshold;
   private readonly IDictionary<string, MetricValue> _values;
 
   private int _metricCount;
+  private int _consecutiveParsingFailures;
 
-  public Plugin(IMoBroService service, IMoBroScheduler scheduler, IMoBroSettings settings)
+  public Plugin(IMoBroService service, IMoBroScheduler scheduler, IMoBroSettings settings, ILogger logger)
   {
     _service = service;
     _scheduler = scheduler;
+    _logger = logger;
     _updateFrequency = settings.GetValue("update_frequency", DefaultUpdateFrequencyMs);
     _sharedMemoryReader = new SharedMemoryReader();
     _nullValueThreshold = TimeSpan.FromMilliseconds(_updateFrequency * 2);
@@ -44,7 +52,26 @@ public class Plugin : IMoBroPlugin
   private void Update()
   {
     var now = DateTime.UtcNow;
-    var sensorValues = _sharedMemoryReader.Read().ToList();
+    List<SensorValue> sensorValues;
+    try
+    {
+      sensorValues = _sharedMemoryReader.Read().ToList();
+      _consecutiveParsingFailures = 0;
+    }
+    catch (SensorValueParsingException e)
+    {
+      _consecutiveParsingFailures++;
+      _logger.LogWarning(e, "Failed to parse sensor values ({Count}/{Max} consecutive failures)",
+        _consecutiveParsingFailures, MaxConsecutiveParsingFailures);
+
+      if (_consecutiveParsingFailures >= MaxConsecutiveParsingFailures)
+      {
+        throw new PluginException("Failed to parse sensor values toko many times in a row", e);
+      }
+
+      return;
+    }
+
     if (sensorValues.Count == 0)
     {
       _service.SetDependencyStatus(DependencyKey, DependencyStatus.Missing);
