@@ -66,7 +66,7 @@ public class Plugin : IMoBroPlugin
 
       if (_consecutiveParsingFailures >= MaxConsecutiveParsingFailures)
       {
-        throw new PluginException("Failed to parse sensor values toko many times in a row", e);
+        throw new PluginException("Failed to parse sensor values too many times in a row", e);
       }
 
       return;

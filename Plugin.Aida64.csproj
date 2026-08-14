@@ -37,7 +37,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="AIDA64.SensorValues.Net" Version="1.2.0"/>
+        <PackageReference Include=" AIDA64.SensorValues.Net" Version="1.2.1"/>
         <PackageReference Include="MoBro.Plugin.SDK" Version="1.1.1" PrivateAssets="all"/>
     </ItemGroup>
 
