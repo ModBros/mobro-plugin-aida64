@@ -29,8 +29,8 @@ public class Plugin : IMoBroPlugin, IDisposable
   private readonly int _updateFrequency;
   private readonly TimeSpan _nullValueThreshold;
   private readonly IDictionary<string, MetricValue> _values;
+  private readonly Dictionary<string, SensorClassification> _classifications;
 
-  private int _metricCount;
   private int _consecutiveParsingFailures;
 
   public Plugin(IMoBroService service, IMoBroScheduler scheduler, IMoBroSettings settings, ILogger logger)
@@ -42,6 +42,7 @@ public class Plugin : IMoBroPlugin, IDisposable
     _sharedMemoryReader = new SharedMemoryReader();
     _nullValueThreshold = TimeSpan.FromMilliseconds(_updateFrequency * 2);
     _values = new Dictionary<string, MetricValue>();
+    _classifications = new Dictionary<string, SensorClassification>(StringComparer.Ordinal);
   }
 
   public void Init()
@@ -80,26 +81,54 @@ public class Plugin : IMoBroPlugin, IDisposable
 
     _service.SetDependencyStatus(DependencyKey, DependencyStatus.Ok);
 
-    // register new metrics (if any)
-    if (sensorValues.Count != _metricCount)
-    {
-      var unregisteredMetrics = sensorValues
-        .Where(r => !_service.TryGet<Metric>(r.Id, out _))
-        .Select(r => r.ToMetric())
-        .ToList();
-
-      _service.Register(unregisteredMetrics);
-      _metricCount = sensorValues.Count;
-    }
+    SyncRegisteredMetrics(sensorValues);
 
     // map and update values
     var metricValues = sensorValues
-      .Select(r => r.ToMetricValue(now))
+      .Select(r => r.ToMetricValue(now, _classifications[r.Id]))
       .Where(mv => FlickerFilter(mv))
       .ToList();
 
     metricValues.ForEach(mv => _values[mv.Id] = mv);
     _service.UpdateMetricValues(metricValues);
+  }
+
+  /// <summary>
+  /// Registers metrics for sensors seen for the first time and unregisters those AIDA64 no longer reports.
+  /// The classification is cached per sensor id, both to keep the registered metric type consistent with the unit
+  /// conversion applied to its values and to avoid re-classifying every sensor on every single update.
+  /// </summary>
+  private void SyncRegisteredMetrics(List<SensorValue> sensorValues)
+  {
+    var presentIds = new HashSet<string>(sensorValues.Count, StringComparer.Ordinal);
+    List<Metric>? newMetrics = null;
+
+    foreach (var sensorValue in sensorValues)
+    {
+      if (!presentIds.Add(sensorValue.Id)) continue;
+      if (_classifications.ContainsKey(sensorValue.Id)) continue;
+
+      var classification = sensorValue.Classify();
+      _classifications[sensorValue.Id] = classification;
+      (newMetrics ??= []).Add(sensorValue.ToMetric(classification));
+    }
+
+    if (newMetrics != null)
+    {
+      _service.Register(newMetrics);
+    }
+
+    // ids are only ever added above, so a mismatch means AIDA64 stopped reporting one or more sensors
+    if (_classifications.Count == presentIds.Count) return;
+
+    var removedIds = _classifications.Keys.Where(id => !presentIds.Contains(id)).ToList();
+    foreach (var id in removedIds)
+    {
+      _classifications.Remove(id);
+      _values.Remove(id);
+    }
+
+    _service.Unregister(removedIds);
   }
 
   private bool FlickerFilter(in MetricValue newVal)

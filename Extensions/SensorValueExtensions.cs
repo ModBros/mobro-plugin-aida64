@@ -32,24 +32,31 @@ internal static class SensorValueExtensions
 
   extension(in SensorValue reading)
   {
-    public Metric ToMetric()
+    public SensorClassification Classify()
+    {
+      var type = ParseType(reading);
+      var category = ParseCategory(reading);
+      return new SensorClassification(type, category, ParseUnitFactor(reading, type, category));
+    }
+
+    public Metric ToMetric(in SensorClassification classification)
     {
       return MoBroItem
         .CreateMetric()
         .WithId(reading.Id)
         .WithLabel(reading.Label)
-        .OfType(ParseType(reading))
-        .OfCategory(ParseCategory(reading))
+        .OfType(classification.Type)
+        .OfCategory(classification.Category)
         .OfNoGroup()
         .Build();
     }
 
-    public MetricValue ToMetricValue(in DateTime time)
+    public MetricValue ToMetricValue(in DateTime time, in SensorClassification classification)
     {
       return new MetricValue(
         reading.Id,
         time,
-        ReadingToValue(reading)
+        ReadingToValue(reading, classification)
       );
     }
   }
@@ -129,44 +136,49 @@ internal static class SensorValueExtensions
     return TryParseDouble(reading.Value, out _) ? CoreMetricType.Numeric : CoreMetricType.Text;
   }
 
-  private static object? ReadingToValue(in SensorValue reading)
+  private static object? ReadingToValue(in SensorValue reading, in SensorClassification classification)
   {
     // no need to convert non numeric values
-    if (!TryParseDouble(reading.Value, out var doubleValue)) return reading.Value;
+    if (classification.Type == CoreMetricType.Text) return reading.Value;
 
-    // convert to base units
-    switch (ParseType(reading))
-    {
-      case CoreMetricType.Data:
+    // the sensor is registered as a numeric metric, but AIDA64 currently does not report a number for it
+    // (empty value, trial version, ...) => report no value instead of a string that would not match the type
+    if (!TryParseDouble(reading.Value, out var doubleValue)) return null;
 
-        if (ParseCategory(reading) == CoreCategory.Storage)
-        {
-          return doubleValue * 1_000_000_000; // GB -> byte
-        }
-
-        return doubleValue * 1_000_000; // MB -> byte
-      case CoreMetricType.Frequency:
-        return doubleValue * 1_000_000; // MHz -> Hz
-      case CoreMetricType.DataFlow:
-        return ConvertDataFlow(reading, doubleValue);
-      default:
-        return doubleValue;
-    }
+    // the factor to convert to base units is part of the cached classification, so no label has to be
+    // inspected again for any of the values that follow the initial registration of the sensor
+    return doubleValue * classification.UnitFactor;
   }
 
-  private static double ConvertDataFlow(in SensorValue reading, double parsedValue)
+  /// <summary>
+  /// Determines the constant factor that converts the values of a sensor to the base unit of its metric type.
+  /// </summary>
+  private static double ParseUnitFactor(in SensorValue reading, CoreMetricType type, CoreCategory category)
+  {
+    return type switch
+    {
+      CoreMetricType.Data => category == CoreCategory.Storage
+        ? 1_000_000_000 // GB -> byte
+        : 1_000_000, // MB -> byte
+      CoreMetricType.Frequency => 1_000_000, // MHz -> Hz
+      CoreMetricType.DataFlow => ParseDataFlowUnitFactor(reading),
+      _ => 1
+    };
+  }
+
+  private static double ParseDataFlowUnitFactor(in SensorValue reading)
   {
     var label = reading.Label ?? string.Empty;
 
     // nic connection speed (gbit, 100mbit, ...)
     if (label.ContainsAny("connection speed"))
-      return parsedValue * 1_000_000; // MBit -> bit
+      return 1_000_000; // MBit -> bit
 
     // disk speed
-    if (label.ContainsAny("read speed", "write speed")) return parsedValue * 8_000_000; // MB -> bit
+    if (label.ContainsAny("read speed", "write speed")) return 8_000_000; // MB -> bit
 
     // default (download, upload, etc.)
-    return parsedValue * 8_000; //KB -> bit
+    return 8_000; //KB -> bit
   }
 
   private static bool ContainsAny(IEnumerable<string> labels, params string[] strs)

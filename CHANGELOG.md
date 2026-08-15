@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Dispose the AIDA64 shared memory reader on plugin shutdown
+- Register sensors that AIDA64 starts reporting while the total number of sensors stays the same
+- Unregister metrics of sensors that AIDA64 stopped reporting instead of keeping them at their last value
+- Keep the unit conversion of a metric value consistent with the type the metric was registered as
 
 ## 1.1.1 - 2026-07-10
 
