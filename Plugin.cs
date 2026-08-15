@@ -14,7 +14,7 @@ using MoBro.Plugin.SDK.Services;
 
 namespace MoBro.Plugin.Aida64;
 
-public class Plugin : IMoBroPlugin
+public class Plugin : IMoBroPlugin, IDisposable
 {
   private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(2);
   private const int DefaultUpdateFrequencyMs = 1000;
@@ -110,5 +110,10 @@ public class Plugin : IMoBroPlugin
            || !_values.TryGetValue(newVal.Id, out var currValue)
            || currValue.Value == null
            || DateTime.UtcNow - currValue.Timestamp > _nullValueThreshold;
+  }
+
+  public void Dispose()
+  {
+    _sharedMemoryReader.Dispose();
   }
 }
