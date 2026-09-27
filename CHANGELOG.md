@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   'Frame', 'drive' in 'Driver')
 - Memory and disk sizes are now converted from AIDA64's binary units (MiB/GiB) instead of decimal ones
 - Metrics are reset to no value when AIDA64 is closed instead of keeping their last value
+- Avoid accessing the AIDA64 shared memory while the plugin is shutting down
 
 ## 1.1.2 - 2026-08-15
 

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using AIDA64;
 using AIDA64.Model;
 using AIDA64.Readers;
@@ -31,7 +32,10 @@ public class Plugin : IMoBroPlugin, IDisposable
   private readonly IDictionary<string, MetricValue> _values;
   private readonly Dictionary<string, SensorClassification> _classifications;
 
+  private readonly Lock _lock = new();
+
   private int _consecutiveParsingFailures;
+  private bool _disposed;
 
   public Plugin(IMoBroService service, IMoBroScheduler scheduler, IMoBroSettings settings, ILogger logger)
   {
@@ -52,7 +56,15 @@ public class Plugin : IMoBroPlugin, IDisposable
 
   private void Update()
   {
-    var now = DateTime.UtcNow;
+    lock (_lock)
+    {
+      if (_disposed) return;
+      UpdateInternal(DateTime.UtcNow);
+    }
+  }
+
+  private void UpdateInternal(DateTime now)
+  {
     List<SensorValue> sensorValues;
     try
     {
@@ -161,6 +173,12 @@ public class Plugin : IMoBroPlugin, IDisposable
 
   public void Dispose()
   {
-    _sharedMemoryReader.Dispose();
+    // wait for a running update to finish, as it might still be using the shared memory reader
+    lock (_lock)
+    {
+      if (_disposed) return;
+      _disposed = true;
+      _sharedMemoryReader.Dispose();
+    }
   }
 }
