@@ -12,6 +12,15 @@ namespace MoBro.Plugin.Aida64.Extensions;
 internal static class SensorValueExtensions
 {
   // categories
+  // labels are matched against whole words of the sensor label (see LabelContainsAny), while the id prefixes are
+  // matched against the start of the AIDA64 sensor id following its single letter type code (e.g. 'T' + 'CPU')
+  private static readonly string[] ProcessorIdPrefixes = ["CPU"];
+  private static readonly string[] GraphicsIdPrefixes = ["GPU"];
+  private static readonly string[] StorageIdPrefixes = ["HDD"];
+  private static readonly string[] NetworkIdPrefixes = ["NIC"];
+  private static readonly string[] MotherboardIdPrefixes = ["MOBO", "CHIP", "PCH"];
+  private static readonly string[] MemoryIdPrefixes = ["DIMM"];
+
   private static readonly string[] ProcessorLabels = ["cpu", "processor"];
   private static readonly string[] GraphicsLabels = ["gpu", "video"];
   private static readonly string[] MemoryLabels = ["memory", "dimm", "ram", "ddr"];
@@ -23,7 +32,7 @@ internal static class SensorValueExtensions
     ["motherboard", "mainboard", "chipset", "vrm", "soc", "asus", "msi", "gigabyte", "asrock", "evga", "acer"];
 
   // metric types
-  private static readonly string[] UsageLabels = ["utilization", "%"];
+  private static readonly string[] UsageLabels = ["utilization"];
   private static readonly string[] FrequencyLabels = ["clock", "frequency"];
   private static readonly string[] MultiplierLabels = ["multiplier"];
   private static readonly string[] DataLabels = ["memory", "space"];
@@ -64,15 +73,16 @@ internal static class SensorValueExtensions
   private static CoreCategory ParseCategory(in SensorValue reading)
   {
     var id = reading.Id ?? string.Empty;
-    var label = reading.Label ?? string.Empty;
+    var words = SplitWords(reading.Label);
 
-    if (ContainsAny(ProcessorLabels, id, label)) return CoreCategory.Cpu;
-    if (ContainsAny(GraphicsLabels, id, label)) return CoreCategory.Gpu;
-    if (ContainsAny(StorageLabels, id, label)) return CoreCategory.Storage;
-    if (ContainsAny(BatteryLabels, id, label)) return CoreCategory.Battery;
-    if (ContainsAny(NetworkLabels, id, label)) return CoreCategory.Network;
-    if (ContainsAny(MotherboardLabels, id, label)) return CoreCategory.Mainboard;
-    if (ContainsAny(MemoryLabels, id, label)) return CoreCategory.Ram;
+    if (IdStartsWithAny(ProcessorIdPrefixes, id) || LabelContainsAny(ProcessorLabels, words)) return CoreCategory.Cpu;
+    if (IdStartsWithAny(GraphicsIdPrefixes, id) || LabelContainsAny(GraphicsLabels, words)) return CoreCategory.Gpu;
+    if (IdStartsWithAny(StorageIdPrefixes, id) || LabelContainsAny(StorageLabels, words)) return CoreCategory.Storage;
+    if (LabelContainsAny(BatteryLabels, words)) return CoreCategory.Battery;
+    if (IdStartsWithAny(NetworkIdPrefixes, id) || LabelContainsAny(NetworkLabels, words)) return CoreCategory.Network;
+    if (IdStartsWithAny(MotherboardIdPrefixes, id) || LabelContainsAny(MotherboardLabels, words))
+      return CoreCategory.Mainboard;
+    if (IdStartsWithAny(MemoryIdPrefixes, id) || LabelContainsAny(MemoryLabels, words)) return CoreCategory.Ram;
 
     // default
     return CoreCategory.Miscellaneous;
@@ -85,9 +95,10 @@ internal static class SensorValueExtensions
     if (string.Equals(TrialValue, rawValue, StringComparison.OrdinalIgnoreCase)) return CoreMetricType.Text;
 
     var label = reading.Label ?? string.Empty;
+    var words = SplitWords(label);
 
     // check for usage first as it is present across all reading types
-    if (ContainsAny(UsageLabels, label)) return CoreMetricType.Usage;
+    if (label.Contains('%') || LabelContainsAny(UsageLabels, words)) return CoreMetricType.Usage;
 
     switch (reading.Type)
     {
@@ -96,18 +107,18 @@ internal static class SensorValueExtensions
         // all non numeric values => text
         if (!TryParseDouble(reading.Value, out _)) return CoreMetricType.Text;
 
-        if (ContainsAny(FrequencyLabels, label)) return CoreMetricType.Frequency;
-        if (ContainsAny(MultiplierLabels, label)) return CoreMetricType.Multiplier;
-        if (ContainsAny(DataLabels, label)) return CoreMetricType.Data;
+        if (LabelContainsAny(FrequencyLabels, words)) return CoreMetricType.Frequency;
+        if (LabelContainsAny(MultiplierLabels, words)) return CoreMetricType.Multiplier;
+        if (LabelContainsAny(DataLabels, words)) return CoreMetricType.Data;
 
         // network (nic) handling 
-        if (ContainsAny(NetworkLabels, label))
+        if (LabelContainsAny(NetworkLabels, words))
         {
           if (label.ContainsAny("total")) return CoreMetricType.Data;
           if (label.ContainsAny("speed", "rate")) return CoreMetricType.DataFlow;
         }
         // handling of drives
-        else if (ContainsAny(StorageLabels, label))
+        else if (LabelContainsAny(StorageLabels, words))
         {
           if (label.ContainsAny("read speed", "write speed")) return CoreMetricType.DataFlow;
         }
@@ -157,6 +168,7 @@ internal static class SensorValueExtensions
   {
     return type switch
     {
+      // AIDA64 reports data sizes in binary units
       CoreMetricType.Data => category == CoreCategory.Storage
         ? 1_000_000_000 // GB -> byte
         : 1_000_000, // MB -> byte
@@ -181,14 +193,44 @@ internal static class SensorValueExtensions
     return 8_000; //KB -> bit
   }
 
-  private static bool ContainsAny(IEnumerable<string> labels, params string[] strs)
+  /// <summary>
+  /// Splits a sensor label into its words, treating everything but letters as a separator.
+  /// Digits are separators as well, so numbered labels like 'GPU1' or 'DDR5' still yield 'GPU' and 'DDR'.
+  /// </summary>
+  private static HashSet<string> SplitWords(string? label)
   {
-    return strs.Length switch
+    var words = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (string.IsNullOrEmpty(label)) return words;
+
+    var start = -1;
+    for (var i = 0; i <= label.Length; i++)
     {
-      <= 0 => false,
-      1 => labels.Any(l => strs[0].Contains(l, StringComparison.OrdinalIgnoreCase)),
-      _ => labels.Any(l => strs.Any(s => s.Contains(l, StringComparison.OrdinalIgnoreCase)))
-    };
+      if (i < label.Length && char.IsLetter(label[i]))
+      {
+        if (start < 0) start = i;
+      }
+      else if (start >= 0)
+      {
+        words.Add(label[start..i]);
+        start = -1;
+      }
+    }
+
+    return words;
+  }
+
+  /// <summary>
+  /// Matches whole words only, so e.g. 'ram' does not match 'Frame' and 'drive' does not match 'Driver'.
+  /// </summary>
+  private static bool LabelContainsAny(IEnumerable<string> labels, HashSet<string> words)
+  {
+    return words.Count > 0 && labels.Any(words.Contains);
+  }
+
+  private static bool IdStartsWithAny(IEnumerable<string> prefixes, string id)
+  {
+    // the first character of an AIDA64 sensor id is its type code (S = system, T = temperature, F = fan, ...)
+    return id.Length > 1 && prefixes.Any(p => id.AsSpan(1).StartsWith(p, StringComparison.OrdinalIgnoreCase));
   }
 
   private static bool TryParseDouble(string? value, out double parsedValue)
