@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Sensors are no longer put into the wrong category because a category keyword is part of a longer word (e.g. 'ram' in
   'Frame', 'drive' in 'Driver')
+- Memory and disk sizes are now converted from AIDA64's binary units (MiB/GiB) instead of decimal ones
 
 ## 1.1.2 - 2026-08-15
 

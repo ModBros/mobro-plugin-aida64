@@ -170,8 +170,8 @@ internal static class SensorValueExtensions
     {
       // AIDA64 reports data sizes in binary units
       CoreMetricType.Data => category == CoreCategory.Storage
-        ? 1_000_000_000 // GB -> byte
-        : 1_000_000, // MB -> byte
+        ? 1L << 30 // GiB -> byte
+        : 1L << 20, // MiB -> byte
       CoreMetricType.Frequency => 1_000_000, // MHz -> Hz
       CoreMetricType.DataFlow => ParseDataFlowUnitFactor(reading),
       _ => 1
