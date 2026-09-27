@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 1.1.3 Unreleased
 
+### Changed
+
+- Updated MoBro SDK to v1.2.0
+
 ### Fixed
 
 - Sensors are no longer put into the wrong category because a category keyword is part of a longer word (e.g. 'ram' in
