@@ -76,6 +76,7 @@ public class Plugin : IMoBroPlugin, IDisposable
     if (sensorValues.Count == 0)
     {
       _service.SetDependencyStatus(DependencyKey, DependencyStatus.Missing);
+      ClearStaleValues(now);
       return;
     }
 
@@ -86,11 +87,28 @@ public class Plugin : IMoBroPlugin, IDisposable
     // map and update values
     var metricValues = sensorValues
       .Select(r => r.ToMetricValue(now, _classifications[r.Id]))
-      .Where(mv => FlickerFilter(mv))
+      .Where(mv => FlickerFilter(mv, now))
       .ToList();
 
     metricValues.ForEach(mv => _values[mv.Id] = mv);
     _service.UpdateMetricValues(metricValues);
+  }
+
+  /// <summary>
+  /// Resets all metrics to no value once their last value is older than the null value threshold.
+  /// Used while no sensor values are available (e.g. AIDA64 closed), so metrics do not keep their last value forever.
+  /// </summary>
+  private void ClearStaleValues(DateTime now)
+  {
+    var cleared = _values.Values
+      .Where(v => v.Value != null && now - v.Timestamp > _nullValueThreshold)
+      .Select(v => new MetricValue(v.Id, now, null))
+      .ToList();
+
+    if (cleared.Count == 0) return;
+
+    cleared.ForEach(mv => _values[mv.Id] = mv);
+    _service.UpdateMetricValues(cleared);
   }
 
   /// <summary>
@@ -131,14 +149,14 @@ public class Plugin : IMoBroPlugin, IDisposable
     _service.Unregister(removedIds);
   }
 
-  private bool FlickerFilter(in MetricValue newVal)
+  private bool FlickerFilter(in MetricValue newVal, DateTime now)
   {
     // filter out 'null' values in case the existing non-null value is not older than a given threshold
     // this is to avoid 'flickering' of metric values in case the value is not available for short periods
     return newVal.Value != null
            || !_values.TryGetValue(newVal.Id, out var currValue)
            || currValue.Value == null
-           || DateTime.UtcNow - currValue.Timestamp > _nullValueThreshold;
+           || now - currValue.Timestamp > _nullValueThreshold;
   }
 
   public void Dispose()
