@@ -5,6 +5,7 @@
   "description": "Integrates metrics from AIDA64 Extreme via shared memory",
   "assembly": "Plugin.Aida64.dll",
   "localization": "Resources/Localization",
+  "platforms": ["windows"],
   "repository": "https://github.com/ModBros/mobro-plugin-aida64",
   "homepage": "https://faq.mobro.app/mobro/plugins/aida",
   "tags": [
